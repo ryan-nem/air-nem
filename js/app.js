@@ -1,9 +1,12 @@
 // Air Nem — family flight log
 // Plain JavaScript modules, no build step: edit any file on GitHub and it's live.
-import { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } from '../config.js';
+import * as CONFIG from '../config.js';
+const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
+const VAPID_PUBLIC_KEY = CONFIG.VAPID_PUBLIC_KEY || '';
 import { AIRPORTS } from './airports.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
+const SEEN_KEY = 'airnem:bell-seen';
 const CACHE_KEY = 'airnem:data:v1';
 const URL_KEY = 'airnem:urls:v1';
 const BUCKET = 'flight-photos';
@@ -24,7 +27,7 @@ const $toast = document.getElementById('toast');
 let sb = null;
 const S = {
   session: null, role: null,
-  kids: [], flights: [], photos: [], airports: [], members: [],
+  kids: [], flights: [], photos: [], airports: [], members: [], notes: [],
   tab: (location.hash.slice(1) || 'home'),
   filterKid: 'all',
 };
@@ -84,6 +87,7 @@ const I = {
   log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM9 10h7M9 14h7"/></svg>',
   stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>',
   cam: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   logo: (c = 'var(--accent)') => `<svg width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="${c}"/><g transform="translate(50 50) rotate(45) scale(.8) translate(-50 -50)" fill="#0B1B33"><path d="M46 22L50 12L54 22L54 80L50 86L46 80ZM46 40L12 60L12 67L46 56L54 56L88 67L88 60L54 40ZM47 72L33 82L33 87L47 82L53 82L67 87L67 82L53 72Z"/></g></svg>`,
 };
@@ -91,14 +95,14 @@ const I = {
 // ───────────────────────── local cache (instant open) ─────────────────────────
 function saveCache() {
   try {
-    const { role, kids, flights, photos, airports, members } = S;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ email: S.session?.user?.email, role, kids, flights, photos, airports, members }));
+    const { role, kids, flights, photos, airports, members, notes } = S;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ email: S.session?.user?.email, role, kids, flights, photos, airports, members, notes }));
   } catch { /* storage full or blocked: app still works online */ }
 }
 function loadCache(email) {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (c && c.email === email) { Object.assign(S, { role: c.role, kids: c.kids, flights: c.flights, photos: c.photos, airports: c.airports, members: c.members }); return true; }
+    if (c && c.email === email) { Object.assign(S, { role: c.role, kids: c.kids, flights: c.flights, photos: c.photos, airports: c.airports, members: c.members, notes: c.notes || [] }); return true; }
   } catch { /* ignore */ }
   return false;
 }
@@ -141,8 +145,11 @@ async function refresh() {
   const err = [k, f, p, a, m].find((r) => r.error);
   if (err) { toast('Could not refresh: ' + err.error.message); return; }
   Object.assign(S, { kids: k.data, flights: f.data, photos: p.data, airports: a.data, members: m.data });
+  const n = await sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(40);
+  if (!n.error) S.notes = n.data;   // table missing until the notifications SQL is run: just skip
   saveCache();
   render();
+  handleHash();
 }
 
 // ───────────────────────── maps & charts (SVG) ─────────────────────────
@@ -220,10 +227,13 @@ function yearBars(list) {
 }
 
 // ───────────────────────── shared pieces ─────────────────────────
+const unseen = () => S.notes.filter((n) => n.created_at > (localStorage.getItem(SEEN_KEY) || '')).length;
+
 function header() {
   return `<header class="top">
     <div class="brand">${I.logo()}<div><div class="wordmark">AIR NEM</div><div class="brand-sub">FAMILY FLEET</div></div></div>
     <div class="top-actions">
+      <button class="icon-btn" data-act="bell" aria-label="Notifications${unseen() ? `, ${unseen()} new` : ''}">${I.bell}${unseen() ? `<span class="badge">${unseen() > 9 ? '9+' : unseen()}</span>` : ''}</button>
       <button class="icon-btn" data-act="crew" aria-label="Crew and settings">${I.crew}</button>
       ${isEditor() ? `<button class="icon-btn" data-act="new-flight" aria-label="Log a flight">${I.plus}</button>` : ''}
     </div>
@@ -428,10 +438,11 @@ function flightSheet(id) {
     ${isEditor() ? `<div class="btns" style="margin-top:20px"><button class="btn ghost" data-act="edit-flight" data-id="${f.id}">Edit flight</button><button class="btn danger" data-act="delete-flight" data-id="${f.id}">Delete flight</button></div>` : ''}`);
 }
 
-function flightForm(f = null) {
-  const v = f || { flight_date: todayStr(), origin: HOME_AIRPORT, destination: '', kid_ids: S.kids.map((k) => k.id) };
+function flightForm(f = null, pre = null) {
+  const v = f || { flight_date: todayStr(), origin: HOME_AIRPORT, destination: '', kid_ids: S.kids.map((k) => k.id), ...(pre || {}) };
   const codes = [...new Set([...Object.keys(AIRPORTS), ...S.airports.map((a) => a.code)])].sort();
-  openSheet(`<h2>${f ? 'Edit flight' : 'Log a flight'} <button type="button" class="icon-btn" data-act="close-sheet" aria-label="Close">${I.close}</button></h2>
+  openSheet(`<h2>${f ? 'Edit flight' : pre ? 'Confirm flight' : 'Log a flight'} <button type="button" class="icon-btn" data-act="close-sheet" aria-label="Close">${I.close}</button></h2>
+  ${pre ? '<p style="color:var(--ink2);font-size:14px;margin:-6px 0 14px">Found in your email. Check the details and pick who flew, then save.</p>' : ''}
   <form data-form="flight" data-id="${f?.id || ''}" autocomplete="off">
     <datalist id="codes">${codes.map((c) => `<option value="${c}">${esc(apt(c)?.city || '')}</option>`).join('')}</datalist>
     <div class="field"><label for="ff-date">Date</label><input id="ff-date" class="input" type="date" name="flight_date" required value="${esc(v.flight_date)}"></div>
@@ -447,7 +458,7 @@ function flightForm(f = null) {
       <div class="field"><label for="ff-seat">Seat</label><input id="ff-seat" class="input" name="seat" placeholder="Lap · 14C" value="${esc(v.seat || '')}"></div>
       <div class="field"><label for="ff-dur">Flight time (min)</label><input id="ff-dur" class="input" name="duration_min" type="number" inputmode="numeric" min="1" placeholder="auto" value="${esc(v.duration_min || '')}"></div>
     </div>
-    ${S.kids.length ? `<div class="field"><span class="lab">Who flew</span><div class="check-row">${S.kids.map((k) => `<label><input type="checkbox" name="kid" value="${k.id}" ${(v.kid_ids || []).includes(k.id) ? 'checked' : ''}><span style="color:${esc(k.color)}">●</span>${esc(k.name)}</label>`).join('')}</div></div>` : ''}
+    ${S.kids.length ? `<div class="field"><span class="lab">Who flew — pick one or both</span><div class="check-row">${S.kids.map((k) => `<label><input type="checkbox" name="kid" value="${k.id}" ${(v.kid_ids || []).includes(k.id) ? 'checked' : ''}><span style="color:${esc(k.color)}">●</span>${esc(k.name)}</label>`).join('')}</div></div>` : ''}
     <div class="field"><label for="ff-notes">Notes</label><textarea id="ff-notes" class="input" name="notes" rows="3" placeholder="Slept the whole way, waved at the pilot…">${esc(v.notes || '')}</textarea></div>
     ${!f ? `<div class="field"><label for="ff-ph">Photos</label><input id="ff-ph" class="input" type="file" name="photos" accept="image/*" multiple></div>` : ''}
     <div class="btns"><button class="btn" type="submit">${f ? 'Save changes' : 'Add to logbook'}</button></div>
@@ -469,9 +480,11 @@ function crewSheet() {
     <button class="btn ghost" type="submit">Add flyer</button></form>` : ''}
 
   <div class="label" style="margin:24px 0 8px">Family access</div>
-  <div class="list">${S.members.map((m) => `<div class="list-row"><div class="grow">${esc(m.email)}<small>${esc(m.role)}${m.email === me ? ' · you' : ''}</small></div>
+  <div class="list">${S.members.map((m) => `<div class="list-row"><div class="grow">${esc(m.name || m.email)}<small>${m.name ? esc(m.email) + ' · ' : ''}${esc(m.role)}${m.email === me ? ' · you' : ''}</small></div>
+    ${owner ? `<button class="link-btn" data-act="name-member" data-email="${esc(m.email)}">Name</button>` : ''}
     ${owner && m.email !== me ? `<button class="x-btn" data-act="del-member" data-email="${esc(m.email)}" aria-label="Remove ${esc(m.email)}">${I.close}</button>` : ''}</div>`).join('')}</div>
   ${owner ? `<form data-form="member" style="margin-top:10px">
+    <div class="field"><label for="m-n">Name</label><input id="m-n" class="input" name="name" placeholder="Ari"></div>
     <div class="field"><label for="m-e">Invite by email</label><input id="m-e" class="input" type="email" name="email" required autocapitalize="none" placeholder="grandma@example.com"></div>
     <div class="field"><label for="m-r">Access</label><select id="m-r" class="input" name="role"><option value="viewer">Viewer — can look</option><option value="editor">Editor — can add flights &amp; photos</option></select></div>
     <button class="btn ghost" type="submit">Invite</button>
@@ -488,6 +501,7 @@ function crewSheet() {
     <button class="btn ghost" type="submit">Add airport</button></form>` : ''}
 
   <div class="btns" style="margin-top:28px">
+    ${ed ? '<label class="btn ghost" style="text-align:center;cursor:pointer">Import from Flightradar24 (CSV)<input class="sr" type="file" accept=".csv,text/csv" data-act="import-file"></label>' : ''}
     <button class="btn ghost" data-act="refresh">Refresh data</button>
     <button class="btn danger" data-act="sign-out">Sign out ${esc(me)}</button>
   </div>
@@ -550,6 +564,136 @@ async function uploadPhotos(flightId, files) {
   toast(ok ? `${ok} photo${ok === 1 ? '' : 's'} added` : 'No photos uploaded');
 }
 
+// ───────────────────────── links: #flight=<id> and #new?from=…&to=… ─────────────────────────
+// A pre-filled link (e.g. from the daily email check) opens the form ready to confirm:
+//   #new?date=2026-12-25&from=DEN&to=SEA&airline=Alaska&flight=AS%20123&seat=14C&min=161&kids=all
+function handleHash() {
+  const h = location.hash.slice(1);
+  if (!h.startsWith('new') && !h.startsWith('flight=')) return false;
+  history.replaceState(null, '', '#' + S.tab);
+  if (h.startsWith('flight=')) { flightSheet(h.slice(7)); return true; }
+  if (!isEditor()) { toast('Only editors can add flights'); return true; }
+  const q = new URLSearchParams(h.split('?')[1] || '');
+  const kidsQ = (q.get('kids') || 'all').toLowerCase();
+  const pre = {
+    flight_date: q.get('date') || todayStr(),
+    origin: (q.get('from') || HOME_AIRPORT).toUpperCase(),
+    destination: (q.get('to') || '').toUpperCase(),
+    airline: q.get('airline') || '', flight_number: q.get('flight') || '',
+    seat: q.get('seat') || '', duration_min: q.get('min') ? parseInt(q.get('min'), 10) : null,
+    notes: q.get('notes') || '',
+    kid_ids: kidsQ === 'all' ? S.kids.map((k) => k.id) : S.kids.filter((k) => kidsQ.split(',').includes(k.name.toLowerCase())).map((k) => k.id),
+  };
+  const dup = S.flights.find((f) => f.flight_date === pre.flight_date && f.origin === pre.origin && f.destination === pre.destination);
+  if (dup) { toast('Already in the logbook'); flightSheet(dup.id); return true; }
+  flightForm(null, pre);
+  return true;
+}
+
+// ───────────────────────── bell + push notifications ─────────────────────────
+const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && VAPID_PUBLIC_KEY;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+async function pushState() {
+  if (!pushReady()) return standalone() ? 'unsupported' : 'install';
+  if (Notification.permission === 'denied') return 'denied';
+  const reg = await navigator.serviceWorker.ready;
+  return (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+}
+
+async function bellSheet() {
+  const lastSeen = localStorage.getItem(SEEN_KEY) || '';
+  localStorage.setItem(SEEN_KEY, new Date().toISOString());
+  const st = await pushState();
+  const ago = (t) => { const m = (Date.now() - new Date(t)) / 6e4; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : fmtDate(t.slice(0, 10)); };
+  const msg = {
+    on: '<div class="list-row"><div class="grow">iPhone notifications are on<small>New flights, photos, trip reminders</small></div><span style="color:var(--accent)">●</span></div>',
+    off: '<button class="btn" data-act="push-on">Turn on iPhone notifications</button>',
+    install: '<div class="empty">To get notifications, open Air Nem from your Home Screen (Safari → Share → Add to Home Screen).</div>',
+    denied: '<div class="empty">Notifications are blocked. Turn them on in iPhone Settings → Notifications → Air Nem.</div>',
+    unsupported: '<div class="empty">This device doesn’t support notifications (iPhone needs iOS 16.4 or later).</div>',
+  }[st];
+  openSheet(`<h2>Notifications <button class="icon-btn" data-act="close-sheet" aria-label="Close">${I.close}</button></h2>
+    ${msg}
+    <div class="list" style="margin-top:16px">${S.notes.map((n) => `<button class="list-row" style="border:0;text-align:left;width:100%" ${n.url ? `data-act="open-note" data-url="${esc(n.url)}"` : ''}>
+      <div class="grow"><b style="font-size:14px">${esc(n.title)}</b>${n.created_at > lastSeen ? ' <span style="color:var(--accent)">●</span>' : ''}<small>${esc(n.body || '')}</small></div>
+      <small style="white-space:nowrap">${ago(n.created_at)}</small></button>`).join('') || '<div class="empty">Nothing yet. New flights, photos and trip reminders will show up here.</div>'}</div>`);
+  render();
+}
+
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - b64.length % 4) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications not allowed'); return bellSheet(); }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) ||
+      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, email: S.session.user.email.toLowerCase(), p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (error) throw error;
+    toast('Notifications on 🔔');
+  } catch (e) { toast('Could not turn on: ' + (e.message || e), 4000); }
+  bellSheet();
+}
+
+// ───────────────────────── Flightradar24 import ─────────────────────────
+// myFlightradar24 → Settings → Export → Download CSV
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+// "Denver / Denver International (DEN/KDEN)" → DEN ; "United Airlines (UA/UAL)" → United Airlines
+const iata = (v) => { v = (v || '').trim(); const m = v.match(/\(([A-Z0-9]{3})\/[A-Z0-9]{3,4}\)/) || v.match(/\(([A-Z0-9]{3})\)/); return m ? m[1] : (/^[A-Za-z]{3}$/.test(v) ? v.toUpperCase() : ''); };
+const cleanName = (v) => (v || '').replace(/\s*\(.*?\)\s*$/, '').trim();
+const toMin = (v) => { const m = (v || '').match(/^(\d+):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+let importRows = [];
+
+function importPreview(text) {
+  const rows = parseCSV(text.replace(/^﻿/, ''));
+  if (rows.length < 2) return toast('That file looks empty');
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const iDate = col('date'), iFn = col('flight number', 'flight'), iFrom = col('from'), iTo = col('to'),
+    iAl = col('airline'), iDur = col('duration'), iSeat = col('seat number', 'seat'), iNote = col('note', 'notes');
+  if (iDate < 0 || iFrom < 0 || iTo < 0) return toast('Not a Flightradar24 CSV (needs Date, From, To columns)', 4000);
+  importRows = rows.slice(1).map((r) => ({
+    flight_date: (r[iDate] || '').trim().slice(0, 10),
+    origin: iata(r[iFrom]), destination: iata(r[iTo]),
+    airline: cleanName(r[iAl]) || null, flight_number: (r[iFn] || '').trim() || null,
+    seat: iSeat >= 0 ? (r[iSeat] || '').trim() || null : null,
+    duration_min: iDur >= 0 ? toMin(r[iDur]) : null,
+    notes: iNote >= 0 ? (r[iNote] || '').trim() || null : null,
+  })).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.flight_date) && r.origin && r.destination)
+    .sort((a, b) => b.flight_date.localeCompare(a.flight_date));
+  const isDup = (r) => S.flights.some((f) => f.flight_date === r.flight_date && f.origin === r.origin && f.destination === r.destination);
+  const unknown = [...new Set(importRows.flatMap((r) => [r.origin, r.destination]).filter((c) => !apt(c)))];
+  const dups = importRows.filter(isDup).length;
+  openSheet(`<h2>Import flights <button class="icon-btn" data-act="close-sheet" aria-label="Close">${I.close}</button></h2>
+  <form data-form="import">
+    <p style="color:var(--ink2);font-size:14px;margin:0 0 12px">Found <b>${importRows.length}</b> flights${dups ? ` · ${dups} already in Air Nem (unchecked)` : ''}. Uncheck any the boys weren’t on.</p>
+    ${unknown.length ? `<p style="color:var(--accent);font-size:13px;margin:0 0 12px">Not in the airport list yet: ${unknown.map(esc).join(', ')}. They’ll import, then add them in Crew → Extra airports to put them on the map.</p>` : ''}
+    ${S.kids.length ? `<div class="field"><span class="lab">Who flew on these — pick one or both</span><div class="check-row">${S.kids.map((k) => `<label><input type="checkbox" name="kid" value="${k.id}" checked><span style="color:${esc(k.color)}">●</span>${esc(k.name)}</label>`).join('')}</div>
+      <small style="color:var(--mute);font-size:12px">You can change who flew on any single flight later.</small></div>` : ''}
+    <div class="list" style="margin:12px 0">${importRows.map((r, i) => `<label class="list-row"><input type="checkbox" name="row" value="${i}" ${isDup(r) ? '' : 'checked'} style="width:20px;height:20px">
+      <div class="grow"><b>${esc(r.origin)} → ${esc(r.destination)}</b><small>${fmtDate(r.flight_date, { month: 'short', day: 'numeric', year: 'numeric' })}${r.airline ? ' · ' + esc(r.airline) : ''}${r.flight_number ? ' ' + esc(r.flight_number) : ''}${isDup(r) ? ' · already added' : ''}</small></div></label>`).join('')}</div>
+    <div class="btns" style="position:sticky;bottom:0;background:var(--bg);padding-top:8px"><button class="btn" type="submit">Import selected</button></div>
+  </form>`);
+}
+
 // ───────────────────────── actions ─────────────────────────
 async function onAction(act, el) {
   switch (act) {
@@ -561,6 +705,16 @@ async function onAction(act, el) {
     case 'view-photo': return photoViewer(el.dataset.pid);
     case 'filter': S.filterKid = el.dataset.kid; return render();
     case 'refresh': closeSheet(); toast('Refreshing…'); return refresh();
+    case 'bell': return bellSheet();
+    case 'push-on': return enablePush();
+    case 'open-note': { closeSheet(); location.hash = el.dataset.url; return; }
+    case 'name-member': {
+      const m = S.members.find((x) => x.email === el.dataset.email);
+      const name = prompt(`Display name for ${m.email}`, m.name || ''); if (name === null) return;
+      const { error } = await sb.from('members').update({ name: name.trim() || null }).eq('email', m.email);
+      if (error) return toast(error.message);
+      m.name = name.trim() || null; saveCache(); return crewSheet();
+    }
     case 'sign-out':
       if (!confirm('Sign out of Air Nem on this phone?')) return;
       await sb.auth.signOut(); localStorage.removeItem(CACHE_KEY); localStorage.removeItem(URL_KEY); location.reload(); return;
@@ -623,6 +777,15 @@ async function onSubmit(kind, form) {
       toast(id ? 'Saved' : 'Flight logged ✈︎');
       if (files?.length) { await uploadPhotos(data.id, files); render(); }
     }
+    if (kind === 'import') {
+      const picked = fd.getAll('row').map(Number), kidIds = fd.getAll('kid');
+      const rows = picked.map((i) => ({ ...importRows[i], kid_ids: kidIds }));
+      if (!rows.length) { toast('Nothing selected'); return; }
+      const { data, error } = await sb.from('flights').insert(rows).select();
+      if (error) throw error;
+      S.flights = [...data, ...S.flights]; saveCache(); closeSheet(); render();
+      toast(`Imported ${data.length} flight${data.length === 1 ? '' : 's'} ✈︎`, 3000);
+    }
     if (kind === 'kid') {
       const { data, error } = await sb.from('kids').insert({
         name: String(fd.get('name')).trim(), color: fd.get('color') || KID_COLORS[0],
@@ -633,7 +796,7 @@ async function onSubmit(kind, form) {
     }
     if (kind === 'member') {
       const email = String(fd.get('email')).trim().toLowerCase();
-      const { data, error } = await sb.from('members').insert({ email, role: fd.get('role') }).select().single();
+      const { data, error } = await sb.from('members').insert({ email, role: fd.get('role'), name: String(fd.get('name') || '').trim() || null }).select().single();
       if (error) throw error;
       S.members.push(data); saveCache(); crewSheet(); toast(`${email} can now sign in`);
     }
@@ -658,6 +821,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset?.act === 'import-file' && el.files.length) { importPreview(await el.files[0].text()); return; }
   if (el.dataset?.act === 'add-photos' && el.files.length) {
     const id = el.dataset.id; await uploadPhotos(id, el.files); flightSheet(id); render();
   }
@@ -667,8 +831,10 @@ document.addEventListener('submit', (e) => {
   e.preventDefault(); onSubmit(form.dataset.form, form);
 });
 window.addEventListener('hashchange', () => {
+  if (!S.role) return;
+  if (handleHash()) return;
   const t = location.hash.slice(1);
-  if (t && t !== S.tab && S.role) { S.tab = t; render(); }
+  if (t && t !== S.tab) { S.tab = t; render(); }
 });
 // Coming back to the app after a while? Pull fresh data quietly.
 document.addEventListener('visibilitychange', () => {
@@ -724,6 +890,7 @@ function renderSetup() {
 // ───────────────────────── boot ─────────────────────────
 async function start() {
   const email = S.session.user.email;
+  navigator.clearAppBadge?.().catch(() => {});
   if (loadCache(email) && S.role) render();     // instant: draw from the phone first
   refresh.last = Date.now();
   await refresh();                               // then sync from the database

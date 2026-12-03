@@ -32,6 +32,25 @@ The Nemethy family flight log: every flight the boys take, on a route map, in a 
 5. **Install:** open that link in Safari → Share → **Add to Home Screen**.
 6. **First sign-in:** the first person to sign in becomes the **owner**. Then go to Crew to add the boys and invite family.
 
+## Notifications (🔔 bell + iPhone push)
+
+The app sends a push and shows an item in the bell when someone adds a flight or photos, the evening before a trip, and on the evening of a flight with no photos yet. The app icon also gets a red badge.
+
+1. **SQL:** run `supabase/migrations/20261203180000_notifications.sql` in the SQL Editor.
+2. **Sender:** Supabase → Edge Functions → Deploy a new function → *Via Editor* → name it `notify` → paste `supabase/functions/notify/index.ts`. In its settings, turn **off** "Verify JWT"; the webhook secret below protects it instead.
+3. **Secrets:** Edge Functions → Secrets → add `VAPID_PUBLIC_KEY` (same as in `config.js`), `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` + your email) and `WEBHOOK_SECRET`. Never commit the private key or the webhook secret.
+4. **Webhook:** Database → Webhooks → Create → table `notifications`, event **Insert**, type **Supabase Edge Functions** → `notify` → add HTTP header `x-airnem-secret` = your `WEBHOOK_SECRET`.
+5. **On each phone:** open Air Nem **from the Home Screen** → 🔔 → *Turn on iPhone notifications*. iPhone needs iOS 16.4 or later.
+
+## Importing Flightradar24 history
+
+my.flightradar24.com → Settings → Export → **Download CSV**. In Air Nem: Crew → **Import from Flightradar24 (CSV)**. You'll see a preview where you pick which boys and uncheck any flights they weren't on. Flights already in Air Nem are skipped. Every flight can still be edited afterwards.
+
+## Pre-filled flight links
+
+`https://ryan-nem.github.io/air-nem/#new?date=2026-12-25&from=DEN&to=SEA&airline=Alaska&flight=AS%20123&min=161&kids=all`
+opens the "Confirm flight" form with those details filled in. `kids` can be `all` or names, e.g. `kids=leo`. The daily email check uses these links.
+
 ## Inviting family (up to ~5 people)
 
 Crew → Family access → enter their email and choose **Editor** (can add flights and photos) or **Viewer** (can only look). Send them the link. People who aren't invited can sign in but see nothing.
