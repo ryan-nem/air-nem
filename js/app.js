@@ -2,7 +2,7 @@
 // Plain JavaScript modules, no build step: edit any file on GitHub and it's live.
 import * as CONFIG from '../config.js';
 const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
-const VAPID_PUBLIC_KEY = CONFIG.VAPID_PUBLIC_KEY || '';
+const VAPID_PUBLIC_KEY = String(CONFIG.VAPID_PUBLIC_KEY || '').startsWith('PASTE') ? '' : CONFIG.VAPID_PUBLIC_KEY;
 import { AIRPORTS } from './airports.js';
 
 const VERSION = '1.1.0';

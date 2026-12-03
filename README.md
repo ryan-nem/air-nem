@@ -38,7 +38,7 @@ The app sends a push and shows an item in the bell when someone adds a flight or
 
 1. **SQL:** run `supabase/migrations/20261203180000_notifications.sql` in the SQL Editor.
 2. **Sender:** Supabase → Edge Functions → Deploy a new function → *Via Editor* → name it `notify` → paste `supabase/functions/notify/index.ts`. In its settings, turn **off** "Verify JWT"; the webhook secret below protects it instead.
-3. **Secrets:** Edge Functions → Secrets → add `VAPID_PUBLIC_KEY` (same as in `config.js`), `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` + your email) and `WEBHOOK_SECRET`. Never commit the private key or the webhook secret.
+3. **Keys + secrets:** make a push key pair at vapidkeys.com (or `npx web-push generate-vapid-keys`). Put the **public** key in `config.js`. Then Edge Functions → Secrets → add `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` + your email) and `WEBHOOK_SECRET`. Never commit the private key or the webhook secret.
 4. **Webhook:** Database → Webhooks → Create → table `notifications`, event **Insert**, type **Supabase Edge Functions** → `notify` → add HTTP header `x-airnem-secret` = your `WEBHOOK_SECRET`.
 5. **On each phone:** open Air Nem **from the Home Screen** → 🔔 → *Turn on iPhone notifications*. iPhone needs iOS 16.4 or later.
 
