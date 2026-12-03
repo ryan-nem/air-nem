@@ -21,16 +21,11 @@ The Nemethy family flight log: every flight the boys take, on a route map, in a 
 ## One-time setup
 
 1. **Database:** Supabase → SQL Editor → paste all of `supabase/migrations/20261203170000_init.sql` → Run. It's safe to run more than once.
-2. **Sign-in codes:** Supabase → Authentication → Emails → **Magic Link** template. Replace the body with:
-   ```html
-   <h2>Your Air Nem code</h2>
-   <p style="font-size:28px;letter-spacing:6px"><b>{{ .Token }}</b></p>
-   ```
-   (The app uses a 6-digit code instead of a link, because links open in Safari instead of the Home Screen app.)
+2. **Sign-in:** Supabase → Authentication → Sign In / Providers → **Email**. Keep Email enabled and turn **off** "Confirm email". Air Nem uses email + password, so it never has to send sign-in emails. On the free plan, Supabase only sends email to your own team and won't let you edit the templates without a custom email sender.
 3. **Keys:** Supabase → Project Settings → API. Copy the **Project URL** and the **anon / publishable** key into `config.js` and commit.
 4. **Hosting:** GitHub repo → Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)` → Save. The app will be at `https://ryan-nem.github.io/air-nem/`.
 5. **Install:** open that link in Safari → Share → **Add to Home Screen**.
-6. **First sign-in:** the first person to sign in becomes the **owner**. Then go to Crew to add the boys and invite family.
+6. **First sign-in:** tap *First time? Create your password*. The first account created becomes the **owner**. Then go to Crew to add the boys and invite family.
 
 ## Notifications (🔔 bell + iPhone push)
 
@@ -55,7 +50,7 @@ opens the "Confirm flight" form with those details filled in. `kids` can be `all
 
 Crew → Family access → enter their email and choose **Editor** (can add flights and photos) or **Viewer** (can only look). Send them the link. People who aren't invited can sign in but see nothing.
 
-> **Email delivery:** Supabase's built-in email sender only delivers to members of your Supabase team, and only a few emails per hour. Before inviting others, either add them to the Supabase org or connect a free SMTP sender like [Resend](https://resend.com) (Supabase → Authentication → SMTP Settings).
+> New people tap *First time? Create your password* and use the exact email you invited. Anyone who isn't invited can create an account but sees nothing. If someone forgets their password, the owner can delete their user in Supabase → Authentication → Users, and they create it again.
 
 ## Editing from your phone
 

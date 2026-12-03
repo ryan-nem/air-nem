@@ -842,35 +842,35 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ───────────────────────── sign-in ─────────────────────────
-function renderLogin(step = 'email', email = '') {
+// Email + password sign-in. No sign-in emails needed, so it works on Supabase's free
+// plan without a custom email sender, and you stay signed in inside the Home Screen app.
+function renderLogin(mode = 'in') {
+  const first = mode === 'new';
   $app.innerHTML = `<div class="login">
     ${I.logo()}
     <h1>Air Nem</h1>
-    <p>${step === 'email' ? 'The family flight log. Sign in with your email — we’ll send you a 6-digit code.' : `Enter the code we emailed to <b>${esc(email)}</b>.`}</p>
+    <p>${first ? 'First time here? Use the email you were invited with and pick a password.' : 'The family flight log. Sign in to continue.'}</p>
     <form id="login-form" autocomplete="on">
-      ${step === 'email'
-        ? '<div class="field"><label for="lg-e">Email</label><input id="lg-e" class="input" type="email" name="email" required autocapitalize="none" autocomplete="email"></div>'
-        : '<div class="field"><label for="lg-c">Code</label><input id="lg-c" class="input" name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" style="letter-spacing:6px;font-size:22px;text-align:center"></div>'}
-      <button class="btn" type="submit">${step === 'email' ? 'Send code' : 'Sign in'}</button>
-      ${step === 'code' ? '<button class="btn ghost" type="button" id="lg-back" style="margin-top:10px">Use a different email</button>' : ''}
+      <div class="field"><label for="lg-e">Email</label><input id="lg-e" class="input" type="email" name="email" required autocapitalize="none" autocomplete="username"></div>
+      <div class="field"><label for="lg-p">${first ? 'Choose a password (8+ characters)' : 'Password'}</label><input id="lg-p" class="input" type="password" name="password" required minlength="${first ? 8 : 1}" autocomplete="${first ? 'new-password' : 'current-password'}"></div>
+      <button class="btn" type="submit">${first ? 'Create account' : 'Sign in'}</button>
+      <button class="btn ghost" type="button" id="lg-switch" style="margin-top:10px">${first ? 'I already have a password' : 'First time? Create your password'}</button>
     </form>
   </div>`;
+  document.getElementById('lg-switch').addEventListener('click', () => renderLogin(first ? 'in' : 'new'));
   const form = document.getElementById('login-form');
-  document.getElementById('lg-back')?.addEventListener('click', () => renderLogin());
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); e.stopPropagation();
     const btn = form.querySelector('[type=submit]'); btn.disabled = true;
     const fd = new FormData(form);
-    if (step === 'email') {
-      const em = String(fd.get('email')).trim().toLowerCase();
-      const { error } = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true } });
-      if (error) { btn.disabled = false; return toast(error.message, 4000); }
-      renderLogin('code', em);
-    } else {
-      const { data, error } = await sb.auth.verifyOtp({ email, token: String(fd.get('code')).trim(), type: 'email' });
-      if (error) { btn.disabled = false; return toast(error.message, 4000); }
-      S.session = data.session; start();
-    }
+    const email = String(fd.get('email')).trim().toLowerCase(), password = String(fd.get('password'));
+    const { data, error } = first
+      ? await sb.auth.signUp({ email, password })
+      : await sb.auth.signInWithPassword({ email, password });
+    btn.disabled = false;
+    if (error) return toast(error.message, 4500);
+    if (!data.session) return toast('Account created, but email confirmation is on. Turn off "Confirm email" in Supabase → Authentication → Sign In / Providers → Email.', 7000);
+    S.session = data.session; start();
   }, { capture: true });
 }
 
