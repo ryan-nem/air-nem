@@ -5,7 +5,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
 const VAPID_PUBLIC_KEY = String(CONFIG.VAPID_PUBLIC_KEY || '').startsWith('PASTE') ? '' : CONFIG.VAPID_PUBLIC_KEY;
 import { AIRPORTS } from './airports.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const SEEN_KEY = 'airnem:bell-seen';
 const CACHE_KEY = 'airnem:data:v1';
 const URL_KEY = 'airnem:urls:v1';
@@ -1011,7 +1011,14 @@ async function start() {
 }
 
 async function boot() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // When a new version installs, reload once so it shows right away instead of on a later open
+    const hadWorker = !!navigator.serviceWorker.controller; let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
   if (!/^https:\/\//.test(SUPABASE_URL) || SUPABASE_ANON_KEY.startsWith('PASTE')) return renderSetup();
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
