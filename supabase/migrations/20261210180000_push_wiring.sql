@@ -4,7 +4,7 @@
 -- push (VAPID) keys are generated and kept inside the database, so
 -- nobody has to copy secrets around.
 
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 -- Server-only settings. RLS on with no policies, and no grants:
 -- only the service role (used by the Edge Function) can read it.
@@ -42,3 +42,9 @@ create trigger notifications_push after insert on public.notifications
 revoke execute on function public.member_label(text) from public, anon;
 revoke execute on function public.kid_names(uuid[]) from public, anon;
 revoke execute on function public.daily_nudges() from public, anon, authenticated;
+revoke execute on function public.claim_owner(), public.is_editor(), public.is_member(), public.is_owner(), public.my_role() from public, anon;
+grant execute on function public.claim_owner(), public.is_editor(), public.is_member(), public.is_owner(), public.my_role() to authenticated;
+revoke execute on function public.on_flight_added(), public.on_photo_added() from public, anon, authenticated;
+alter function public.touch_updated_at() set search_path = public;
+alter function public.current_email() set search_path = public;
+alter function public.ping() set search_path = public;
