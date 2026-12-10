@@ -5,7 +5,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
 const VAPID_PUBLIC_KEY = String(CONFIG.VAPID_PUBLIC_KEY || '').startsWith('PASTE') ? '' : CONFIG.VAPID_PUBLIC_KEY;
 import { AIRPORTS } from './airports.js';
 
-const VERSION = '1.2.2';
+const VERSION = '1.2.3';
 const SEEN_KEY = 'airnem:bell-seen';
 const CACHE_KEY = 'airnem:data:v1';
 const URL_KEY = 'airnem:urls:v1';
@@ -441,7 +441,7 @@ function renderHome() {
 function renderMap() {
   const list = past(forKid(S.flights, S.filterKid));
   const counts = {};
-  list.forEach((f) => [f.origin, f.destination].forEach((c) => { if (c !== HOME_AIRPORT) counts[c] = (counts[c] || 0) + 1; }));
+  list.forEach((f) => [f.origin, f.destination].forEach((c) => { counts[c] = (counts[c] || 0) + 1; }));
   const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   const max = ranked[0]?.[1] || 1;
   return `${header()}
@@ -452,7 +452,7 @@ function renderMap() {
   </section>
   <section class="section">
     <div class="label" style="margin-bottom:10px">Airports visited · ${ranked.length}</div>
-    ${ranked.length ? `<div class="rank">${ranked.map(([c, n]) => `<div class="rank-row"><b>${esc(c)}</b><div><div class="t"><i style="width:${n / max * 100}%"></i></div><small style="color:var(--mute);font-size:11px">${esc(apt(c)?.city || '')}</small></div><span>${n}×</span></div>`).join('')}</div>`
+    ${ranked.length ? `<div class="rank">${ranked.map(([c, n]) => `<div class="rank-row"><b>${esc(c)}</b><div><div class="t"><i style="width:${n / max * 100}%"></i></div><small style="color:var(--mute);font-size:11px">${esc(apt(c)?.city || '')}${c === HOME_AIRPORT ? ' · home' : ''}</small></div><span>${n}×</span></div>`).join('')}</div>`
       : '<div class="empty">No flights yet.</div>'}
   </section>`;
 }
