@@ -78,7 +78,7 @@ img { display: block; max-width: 100%; }
 
 /* map */
 .map { background: var(--bg2); border: 1px solid var(--line); border-radius: 18px; position: relative; overflow: hidden; }
-.map svg { display: block; width: 100%; height: auto; }
+.map > svg, #route-map > svg { display: block; width: 100%; height: auto; }
 .map .arc { fill: none; stroke-width: 2; stroke-linecap: round; stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1.4s ease-out forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 .legend { position: absolute; left: 12px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--ink2); }
@@ -187,28 +187,28 @@ img { display: block; max-width: 100%; }
 .icon-btn { position: relative; }
 .badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 
-/* interactive route map (Leaflet) */
+/* interactive route map (Leaflet) — rules are scoped to #route-map so they win over leaflet.css, which loads later */
 .map.leaf { height: 400px; }
-#route-map { position: absolute; inset: 0; background: var(--bg2); }
-#route-map > svg { height: 100%; }
-.map.leaf .legend { z-index: 1000; pointer-events: none; background: rgba(11,27,51,.75); padding: 4px 8px; border-radius: 8px; }
+#route-map { position: absolute; inset: 0; background: #1b1b1d; }
+#route-map > svg { height: 100%; background: var(--bg2); }
+.map.leaf .legend { z-index: 1000; pointer-events: none; background: rgba(11,27,51,.8); padding: 4px 8px; border-radius: 8px; }
 .map-hint { font-size: 11px; color: var(--mute); text-align: center; margin-top: 8px; }
-.leaflet-container { background: var(--bg2); font-family: var(--body); }
-.leaflet-control-attribution { background: rgba(11,27,51,.75) !important; color: var(--mute); font-size: 9px; }
-.leaflet-control-attribution a { color: var(--mute); }
-.leaflet-bar { border: 1px solid var(--line) !important; }
-.leaflet-bar a, .leaflet-bar a:hover { background: var(--card); color: var(--ink); border-bottom-color: var(--line); }
-.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--ink); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
-.leaflet-popup-content { margin: 12px 14px; }
-.leaflet-container a.leaflet-popup-close-button { color: var(--mute); }
-.apt-label { background: rgba(11,27,51,.7); border: 0; box-shadow: none; color: var(--ink2); font: 600 10px var(--mono); padding: 1px 4px; border-radius: 4px; }
-.apt-label.home { color: var(--accent); }
-.apt-label::before { display: none; }
+#route-map.leaflet-container { background: #1b1b1d; font-family: var(--body); }
+#route-map .leaflet-control-attribution { background: rgba(11,27,51,.8); color: var(--mute); font-size: 9px; }
+#route-map .leaflet-control-attribution a { color: var(--ink2); }
+#route-map .leaflet-bar { border: 1px solid var(--line); box-shadow: none; }
+#route-map .leaflet-bar a, #route-map .leaflet-bar a:hover { background: var(--card); color: var(--ink); border-bottom-color: var(--line); }
+#route-map .leaflet-popup-content-wrapper, #route-map .leaflet-popup-tip { background: var(--card); color: var(--ink); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+#route-map .leaflet-popup-content { margin: 12px 14px; }
+#route-map a.leaflet-popup-close-button { color: var(--mute); }
+#route-map .apt-label { background: rgba(11,27,51,.75); border: 0; box-shadow: none; color: var(--ink2); font: 600 10px var(--mono); padding: 1px 4px; border-radius: 4px; }
+#route-map .apt-label.home { color: var(--accent); }
+#route-map .apt-label::before { display: none; }
 #route-map:not(.labels) .apt-label:not(.home) { display: none; }
 .pop-h { font: 800 16px var(--display); }
 .pop-h span { font: 400 12px var(--body); color: var(--mute); margin-left: 4px; }
 .pop small { display: block; color: var(--mute); font-size: 11px; margin: 2px 0 8px; }
-.pop-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; width: 100%; background: var(--bg2); border: 0; border-radius: 8px; padding: 7px 9px; margin-top: 4px; text-align: left; font-size: 12px; }
+.pop-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; width: 100%; background: var(--bg2); color: var(--ink); border: 0; border-radius: 8px; padding: 7px 9px; margin-top: 4px; text-align: left; font-size: 12px; }
 .pop-row b { font-family: var(--mono); font-size: 11px; }
 .pop-row i { display: flex; gap: 3px; }
 .pop-row em { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }

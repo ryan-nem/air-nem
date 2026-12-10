@@ -5,7 +5,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
 const VAPID_PUBLIC_KEY = String(CONFIG.VAPID_PUBLIC_KEY || '').startsWith('PASTE') ? '' : CONFIG.VAPID_PUBLIC_KEY;
 import { AIRPORTS } from './airports.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const SEEN_KEY = 'airnem:bell-seen';
 const CACHE_KEY = 'airnem:data:v1';
 const URL_KEY = 'airnem:urls:v1';
@@ -227,7 +227,7 @@ function mapSVG(flights, { w = 350, h = 190, labels = true, kid = 'all' } = {}) 
 }
 
 // ───────────────────────── interactive map (Map tab) ─────────────────────────
-// Leaflet + CARTO dark tiles: pinch to zoom down to streets; tap a route or airport for its flights.
+// Leaflet + Esri dark-gray tiles (free, no key): pinch to zoom down to streets; tap a route or airport for its flights.
 // The SVG map shows first (and stays if offline) until the library loads.
 let LMAP = null, leafletP = null;
 function loadLeaflet() {
@@ -253,13 +253,17 @@ async function mountRouteMap() {
   const fallback = el.innerHTML;
   try {
   el.innerHTML = '';
-  const map = LMAP = L.map(el, { zoomControl: false, minZoom: 1, maxZoom: 16, worldCopyJump: false, zoomSnap: 0.5 });
+  // maxBounds stops panning off the top/bottom of the world; wide sideways so Tokyo (drawn west of home) fits
+  const map = LMAP = L.map(el, { zoomControl: false, minZoom: 1, maxZoom: 16, zoomSnap: 0.5,
+    maxBounds: [[-75, -560], [85, 560]], maxBoundsViscosity: 1 });
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   map.kid = kid;
   L.control.zoom({ position: 'topright' }).addTo(map);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    subdomains: 'abcd', maxZoom: 19,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
-  }).addTo(map);
+  const esri = (layer) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${layer}/MapServer/tile/{z}/{y}/{x}`;
+  L.tileLayer(esri('World_Dark_Gray_Base'), { maxNativeZoom: 16, maxZoom: 16,
+    attribution: 'Tiles © <a href="https://www.esri.com">Esri</a> — Esri, HERE, Garmin, © OpenStreetMap contributors' }).addTo(map);
+  // place names and road labels, drawn on top of the base map
+  L.tileLayer(esri('World_Dark_Gray_Reference'), { maxNativeZoom: 16, maxZoom: 16, pane: 'shadowPane' }).addTo(map);
 
   // one route per airport pair, listing which kids flew it
   const routes = new Map();
