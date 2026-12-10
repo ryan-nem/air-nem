@@ -20,7 +20,7 @@ The Nemethy family flight log: every flight the boys take, on a route map, in a 
 
 ## One-time setup
 
-1. **Database:** Supabase → SQL Editor → paste all of `supabase/migrations/20261203170000_init.sql` → Run. It's safe to run more than once.
+1. **Database:** Supabase → SQL Editor → paste all of `supabase/migrations/20261203170000_init.sql` → Run, then do the same with `20261210170000_grants.sql` (newer projects need it for table access). Both are safe to run more than once.
 2. **Sign-in:** Supabase → Authentication → Sign In / Providers → **Email**. Keep Email enabled and turn **off** "Confirm email". Air Nem uses email + password, so it never has to send sign-in emails. On the free plan, Supabase only sends email to your own team and won't let you edit the templates without a custom email sender.
 3. **Keys:** Supabase → Project Settings → API. Copy the **Project URL** and the **anon / publishable** key into `config.js` and commit.
 4. **Hosting:** GitHub repo → Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)` → Save. The app will be at `https://ryan-nem.github.io/air-nem/`.
@@ -31,11 +31,14 @@ The Nemethy family flight log: every flight the boys take, on a route map, in a 
 
 The app sends a push and shows an item in the bell when someone adds a flight or photos, the evening before a trip, and on the evening of a flight with no photos yet. The app icon also gets a red badge.
 
-1. **SQL:** run `supabase/migrations/20261203180000_notifications.sql` in the SQL Editor.
-2. **Sender:** Supabase → Edge Functions → Deploy a new function → *Via Editor* → name it `notify` → paste `supabase/functions/notify/index.ts`. In its settings, turn **off** "Verify JWT"; the webhook secret below protects it instead.
-3. **Keys + secrets:** make a push key pair at vapidkeys.com (or `npx web-push generate-vapid-keys`). Put the **public** key in `config.js`. Then Edge Functions → Secrets → add `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:` + your email) and `WEBHOOK_SECRET`. Never commit the private key or the webhook secret.
-4. **Webhook:** Database → Webhooks → Create → table `notifications`, event **Insert**, type **Supabase Edge Functions** → `notify` → add HTTP header `x-airnem-secret` = your `WEBHOOK_SECRET`.
-5. **On each phone:** open Air Nem **from the Home Screen** → 🔔 → *Turn on iPhone notifications*. iPhone needs iOS 16.4 or later.
+Server side is already set up (Dec 2026). To rebuild it on a fresh project:
+
+1. **SQL:** run, in order, `20261203180000_notifications.sql`, `20261210170000_grants.sql` and `20261210180000_push_wiring.sql`. The last one enables `pg_net`, creates the server-only `app_settings` table with a random webhook password, and adds a trigger that posts every new notification to `notify` (no dashboard webhook or secrets needed). If the project URL changes, update it in `push_notification()`.
+2. **Sender:** deploy `supabase/functions/notify/index.ts` as `notify` with "Verify JWT" **off** (the webhook password protects it).
+3. **Push keys:** call the function once with `{"action":"setup"}` and the `x-airnem-secret` header. It generates the VAPID key pair inside Supabase and returns the **public** key; put that in `config.js`. The private key never leaves the database.
+4. **On each phone:** open Air Nem **from the Home Screen** → 🔔 → *Turn on iPhone notifications*. iPhone needs iOS 16.4 or later.
+
+The daily email check (a scheduled Claude task) also adds a `confirm_flight` notification for each flight it finds, so its alerts arrive through Air Nem.
 
 ## Importing Flightradar24 history
 

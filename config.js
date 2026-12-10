@@ -9,5 +9,5 @@ export const SUPABASE_ANON_KEY = 'sb_publishable_BO4tJ8jxRtC3DjakcRP-rg_e-OTOTPS
 export const HOME_AIRPORT = 'DEN';
 
 // Public half of the push-notification key pair (safe to share).
-// The private half lives only in Supabase → Edge Functions → Secrets.
-export const VAPID_PUBLIC_KEY = 'PASTE_YOUR_VAPID_PUBLIC_KEY';
+// The private half is generated and kept inside Supabase (app_settings).
+export const VAPID_PUBLIC_KEY = 'BDYk9NQPoWcV-zNxiSJgjpv3XoKxW82_-2-mZ6JNpJ91xY-IBcSMPZF1f5RSRqGKCYAYuesUgDgWMWRcOjdmc2s';
