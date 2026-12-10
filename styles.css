@@ -186,3 +186,29 @@ img { display: block; max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .icon-btn { position: relative; }
 .badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+
+/* interactive route map (Leaflet) */
+.map.leaf { height: 400px; }
+#route-map { position: absolute; inset: 0; background: var(--bg2); }
+#route-map > svg { height: 100%; }
+.map.leaf .legend { z-index: 1000; pointer-events: none; background: rgba(11,27,51,.75); padding: 4px 8px; border-radius: 8px; }
+.map-hint { font-size: 11px; color: var(--mute); text-align: center; margin-top: 8px; }
+.leaflet-container { background: var(--bg2); font-family: var(--body); }
+.leaflet-control-attribution { background: rgba(11,27,51,.75) !important; color: var(--mute); font-size: 9px; }
+.leaflet-control-attribution a { color: var(--mute); }
+.leaflet-bar { border: 1px solid var(--line) !important; }
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--card); color: var(--ink); border-bottom-color: var(--line); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--ink); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.leaflet-popup-content { margin: 12px 14px; }
+.leaflet-container a.leaflet-popup-close-button { color: var(--mute); }
+.apt-label { background: rgba(11,27,51,.7); border: 0; box-shadow: none; color: var(--ink2); font: 600 10px var(--mono); padding: 1px 4px; border-radius: 4px; }
+.apt-label.home { color: var(--accent); }
+.apt-label::before { display: none; }
+#route-map:not(.labels) .apt-label:not(.home) { display: none; }
+.pop-h { font: 800 16px var(--display); }
+.pop-h span { font: 400 12px var(--body); color: var(--mute); margin-left: 4px; }
+.pop small { display: block; color: var(--mute); font-size: 11px; margin: 2px 0 8px; }
+.pop-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; width: 100%; background: var(--bg2); border: 0; border-radius: 8px; padding: 7px 9px; margin-top: 4px; text-align: left; font-size: 12px; }
+.pop-row b { font-family: var(--mono); font-size: 11px; }
+.pop-row i { display: flex; gap: 3px; }
+.pop-row em { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }

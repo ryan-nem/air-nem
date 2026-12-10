@@ -1,7 +1,7 @@
 // Air Nem service worker: serves the app from the phone instantly,
 // then quietly fetches any updated files in the background
 // (so a code change shows up on the next open).
-const CACHE = 'airnem-shell-v3';
+const CACHE = 'airnem-shell-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'config.js', 'js/app.js', 'js/airports.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

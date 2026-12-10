@@ -5,7 +5,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, HOME_AIRPORT } = CONFIG;
 const VAPID_PUBLIC_KEY = String(CONFIG.VAPID_PUBLIC_KEY || '').startsWith('PASTE') ? '' : CONFIG.VAPID_PUBLIC_KEY;
 import { AIRPORTS } from './airports.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const SEEN_KEY = 'airnem:bell-seen';
 const CACHE_KEY = 'airnem:data:v1';
 const URL_KEY = 'airnem:urls:v1';
@@ -153,18 +153,41 @@ async function refresh() {
 }
 
 // ───────────────────────── maps & charts (SVG) ─────────────────────────
+// Keep every longitude within 180° of home, so trips across the Pacific are drawn
+// heading west (Tokyo to the left of Denver), not the long way round past Europe.
+const homeLon = () => apt(HOME_AIRPORT)?.lon ?? 0;
+const wrapLon = (lon, ref = homeLon()) => lon - 360 * Math.round((lon - ref) / 360);
+
+// Points along the great circle between two airports (the real flight path), unwrapped so the line never jumps
+function gcPoints(a, b, n = 64) {
+  const r = Math.PI / 180;
+  const p1 = a.lat * r, l1 = a.lon * r, p2 = b.lat * r, l2 = b.lon * r;
+  const d = 2 * Math.asin(Math.sqrt(Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin((l2 - l1) / 2) ** 2));
+  if (!d) return [[a.lat, wrapLon(a.lon)], [b.lat, wrapLon(b.lon)]];
+  const out = []; let prev = wrapLon(a.lon);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, A = Math.sin((1 - t) * d) / Math.sin(d), B = Math.sin(t * d) / Math.sin(d);
+    const x = A * Math.cos(p1) * Math.cos(l1) + B * Math.cos(p2) * Math.cos(l2);
+    const y = A * Math.cos(p1) * Math.sin(l1) + B * Math.cos(p2) * Math.sin(l2);
+    const z = A * Math.sin(p1) + B * Math.sin(p2);
+    prev = wrapLon(Math.atan2(y, x) / r, prev);
+    out.push([Math.atan2(z, Math.hypot(x, y)) / r, prev]);
+  }
+  return out;
+}
+
 function mapSVG(flights, { w = 350, h = 190, labels = true, kid = 'all' } = {}) {
   const codes = new Set([HOME_AIRPORT]);
   flights.forEach((f) => { if (apt(f.origin) && apt(f.destination)) { codes.add(f.origin); codes.add(f.destination); } });
   const pts = [...codes].map(apt).filter(Boolean);
   const midLat = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
   const k = Math.cos(midLat * Math.PI / 180);
-  let xs = pts.map((p) => p.lon * k), ys = pts.map((p) => -p.lat);
+  let xs = pts.map((p) => wrapLon(p.lon) * k), ys = pts.map((p) => -p.lat);
   let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const spanX = Math.max(maxX - minX, 8), spanY = Math.max(maxY - minY, 5);
   const pad = 28, scale = Math.min((w - pad * 2) / spanX, (h - pad * 2 - 14) / spanY);
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const P = (a) => [w / 2 + (a.lon * k - cx) * scale, (h - 14) / 2 + (-a.lat - cy) * scale];
+  const P = (a) => [w / 2 + (wrapLon(a.lon) * k - cx) * scale, (h - 14) / 2 + (-a.lat - cy) * scale];
 
   // one arc per route per kid, nudged apart so siblings' arcs sit side by side
   const seen = new Set(), arcs = [];
@@ -201,6 +224,90 @@ function mapSVG(flights, { w = 350, h = 190, labels = true, kid = 'all' } = {}) 
     <circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="5" fill="var(--accent)"/>
     <text x="${(hx + 9).toFixed(1)}" y="${(hy + 15).toFixed(1)}" fill="#F4F1EA" font-family="ui-monospace,Menlo,monospace" font-size="10">${esc(HOME_AIRPORT)} · HUB</text>
   </svg>`;
+}
+
+// ───────────────────────── interactive map (Map tab) ─────────────────────────
+// Leaflet + CARTO dark tiles: pinch to zoom down to streets; tap a route or airport for its flights.
+// The SVG map shows first (and stays if offline) until the library loads.
+let LMAP = null, leafletP = null;
+function loadLeaflet() {
+  if (!leafletP) {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+    document.head.append(css);
+    leafletP = import('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/+esm').then((m) => m.default || m)
+      .catch((e) => { leafletP = null; throw e; });
+  }
+  return leafletP;
+}
+
+const flightRows = (fl) => [...fl].sort((a, b) => b.flight_date.localeCompare(a.flight_date)).slice(0, 10).map((f) =>
+  `<button class="pop-row" data-act="open-flight" data-id="${f.id}"><span>${fmtDate(f.flight_date, { month: 'short', day: 'numeric', year: 'numeric' })}</span><b>${esc(f.origin)}→${esc(f.destination)}</b><i>${(f.kid_ids || []).map(kidById).filter(Boolean).map((k) => `<em style="background:${esc(k.color)}"></em>`).join('')}</i></button>`).join('')
+  + (fl.length > 10 ? `<small>+ ${fl.length - 10} more in the Logbook</small>` : '');
+
+async function mountRouteMap() {
+  const el = document.getElementById('route-map'); if (!el) return;
+  let L; try { L = await loadLeaflet(); } catch { return; }
+  if (!el.isConnected || LMAP) return;
+  const kid = S.filterKid, list = past(forKid(S.flights, kid));
+  const fallback = el.innerHTML;
+  try {
+  el.innerHTML = '';
+  const map = LMAP = L.map(el, { zoomControl: false, minZoom: 1, maxZoom: 16, worldCopyJump: false, zoomSnap: 0.5 });
+  map.kid = kid;
+  L.control.zoom({ position: 'topright' }).addTo(map);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    subdomains: 'abcd', maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+  }).addTo(map);
+
+  // one route per airport pair, listing which kids flew it
+  const routes = new Map();
+  list.forEach((f) => {
+    const a = apt(f.origin), b = apt(f.destination); if (!a || !b) return;
+    const key = [f.origin, f.destination].sort().join('-');
+    const r = routes.get(key) || routes.set(key, { a, b, flights: [], kids: new Set() }).get(key);
+    r.flights.push(f);
+    (f.kid_ids || []).filter((id) => kidById(id) && (kid === 'all' || id === kid)).forEach((id) => r.kids.add(id));
+  });
+  const bounds = [];
+  routes.forEach((r) => {
+    const line = gcPoints(r.a, r.b); bounds.push(...line);
+    const ks = S.kids.filter((k) => r.kids.has(k.id));
+    if (!ks.length) L.polyline(line, { color: '#FFB547', weight: 3, opacity: .9, interactive: false }).addTo(map);
+    // shared routes: first kid as a wide stripe, the next drawn inside it
+    ks.forEach((k, i) => L.polyline(line, { color: k.color, weight: ks.length > 1 ? (i === 0 ? 7 : 2.5) : 3, opacity: .95, lineCap: 'round', interactive: false }).addTo(map));
+    const n = r.flights.length, mi = miles(r.flights[0]);
+    L.polyline(line, { color: '#000', opacity: 0, weight: 22 }).addTo(map)
+      .bindPopup(`<div class="pop"><div class="pop-h">${esc(r.a.code)} ⇄ ${esc(r.b.code)}</div><small>${n} flight${n > 1 ? 's' : ''} · ${fmtN(mi)} mi each way</small>${flightRows(r.flights)}</div>`, { maxWidth: 260 });
+  });
+
+  // airports: home hub, plus every airport the filtered flights touched
+  const visits = {};
+  list.forEach((f) => [f.origin, f.destination].forEach((c) => { (visits[c] = visits[c] || []).push(f); }));
+  Object.keys({ [HOME_AIRPORT]: 1, ...visits }).forEach((code) => {
+    const p = apt(code); if (!p) return;
+    const ll = [p.lat, wrapLon(p.lon)], home = code === HOME_AIRPORT, fl = visits[code] || [];
+    if (home) L.circleMarker(ll, { radius: 13, stroke: false, fillColor: '#FFB547', fillOpacity: .25, interactive: false }).addTo(map);
+    L.circleMarker(ll, { radius: home ? 6 : 4.5, color: '#0B1B33', weight: 2, fillColor: home ? '#FFB547' : '#F4F1EA', fillOpacity: 1 })
+      .addTo(map)
+      .bindTooltip(home ? `${code} · HUB` : code, { permanent: true, direction: 'right', offset: [7, 0], className: home ? 'apt-label home' : 'apt-label' })
+      .bindPopup(`<div class="pop"><div class="pop-h">${esc(code)} <span>${esc(p.city || '')}</span></div><small>${fl.length} flight${fl.length === 1 ? '' : 's'} in or out</small>${flightRows(fl)}</div>`, { maxWidth: 260 });
+    bounds.push(ll);
+  });
+
+  const labels = () => el.classList.toggle('labels', map.getZoom() >= 3);
+  map.on('zoomend', labels);
+  const saved = S.mapView;
+  if (saved && saved.kid === kid) map.setView(saved.center, saved.zoom);
+  else if (bounds.length) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 6 });
+  else map.setView([39.86, wrapLon(-104.67)], 3);
+  labels();
+  } catch (e) {
+    console.error('Route map failed, showing the simple map', e);
+    if (LMAP) { LMAP.remove(); LMAP = null; }
+    el.innerHTML = fallback;
+  }
 }
 
 function legend(kid = 'all') {
@@ -336,7 +443,8 @@ function renderMap() {
   return `${header()}
   ${kidChips()}
   <section class="section" style="margin-top:14px">
-    <div class="map">${mapSVG(list, { w: 350, h: 300, kid: S.filterKid })}${legend(S.filterKid)}</div>
+    <div class="map leaf"><div id="route-map">${mapSVG(list, { w: 350, h: 400, kid: S.filterKid })}</div>${legend(S.filterKid)}</div>
+    <div class="map-hint">Pinch to zoom · tap a route or airport to see its flights</div>
   </section>
   <section class="section">
     <div class="label" style="margin-bottom:10px">Airports visited · ${ranked.length}</div>
@@ -409,8 +517,14 @@ function renderStats() {
 function render() {
   if (!['home', 'map', 'log', 'stats'].includes(S.tab)) S.tab = 'home';
   const view = { home: renderHome, map: renderMap, log: renderLog, stats: renderStats }[S.tab]();
+  if (LMAP) {
+    // re-drawing the Map tab (new data, same filter) keeps where you'd zoomed to
+    S.mapView = S.tab === 'map' ? { center: LMAP.getCenter(), zoom: LMAP.getZoom(), kid: LMAP.kid } : null;
+    LMAP.remove(); LMAP = null;
+  }
   $app.innerHTML = view + tabbar();
   hydrateImages($app);
+  if (S.tab === 'map') mountRouteMap();
 }
 
 // ───────────────────────── sheets ─────────────────────────
